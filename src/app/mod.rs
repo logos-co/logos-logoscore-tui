@@ -674,19 +674,19 @@ impl App {
                 _ => false,
             },
             KeyCode::Char(c) if is_text_focus => {
-                if matches!(c, '1'..='4' | 'q' | '?' | ':') {
-                    return false;
-                }
                 match self.call_focus {
-                    CallFocus::Module => {
-                        self.call_module_input.push(c);
-                        self.call_dropdown_index = None;
-                        self.maybe_fetch_call_methods();
-                        true
-                    }
-                    CallFocus::Method => {
-                        self.call_method_input.push(c);
-                        self.call_dropdown_index = None;
+                    CallFocus::Module | CallFocus::Method => {
+                        if matches!(c, '1'..='4' | 'q' | '?' | ':') {
+                            return false;
+                        }
+                        if self.call_focus == CallFocus::Module {
+                            self.call_module_input.push(c);
+                            self.call_dropdown_index = None;
+                            self.maybe_fetch_call_methods();
+                        } else {
+                            self.call_method_input.push(c);
+                            self.call_dropdown_index = None;
+                        }
                         true
                     }
                     CallFocus::Args => {

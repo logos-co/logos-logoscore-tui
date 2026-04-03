@@ -497,6 +497,27 @@ fn test_typing_resets_dropdown_index() {
 }
 
 #[test]
+fn test_args_field_accepts_numbers() {
+    let mut app = App::new();
+    app.current_view = View::Call;
+    app.call_focus = CallFocus::Args;
+
+    app.on_key(key(KeyCode::Char('1')));
+    app.on_key(key(KeyCode::Char('2')));
+    app.on_key(key(KeyCode::Char('3')));
+    assert_eq!(app.call_args_input, "123");
+    assert_eq!(app.current_view, View::Call);
+    assert_eq!(app.call_focus, CallFocus::Args);
+
+    // Also accepts q, ?, : which are global keys elsewhere
+    app.on_key(key(KeyCode::Char('q')));
+    app.on_key(key(KeyCode::Char(':')));
+    app.on_key(key(KeyCode::Char('?')));
+    assert_eq!(app.call_args_input, "123q:?");
+    assert_eq!(app.current_view, View::Call);
+}
+
+#[test]
 fn test_enter_advances_from_args_to_execute() {
     let mut app = app_with_modules();
     app.current_view = View::Call;
