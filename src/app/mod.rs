@@ -6,6 +6,20 @@ use crate::views::View;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
 
+fn fuzzy_match(haystack: &str, needle: &str) -> bool {
+    let mut hay = haystack.chars();
+    for ch in needle.chars() {
+        loop {
+            match hay.next() {
+                Some(h) if h == ch => break,
+                Some(_) => continue,
+                None => return false,
+            }
+        }
+    }
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallFocus {
     Module,
@@ -79,6 +93,9 @@ pub struct App {
     pub call_args_input: String,
     pub call_executing: bool,
     pub call_history: Vec<CallHistoryEntry>,
+    pub call_dropdown_index: Option<usize>,
+    pub call_module_methods: Vec<crate::logoscore::MethodInfo>,
+    pub call_methods_module: String,
 
     // Events
     pub events_focus: EventsFocus,
@@ -109,6 +126,7 @@ enum BgMessage {
     UnloadResult(String, crate::logoscore::Result<crate::logoscore::CommandResult>),
     ReloadResult(String, crate::logoscore::Result<crate::logoscore::CommandResult>),
     CallResult(String, String, String, crate::logoscore::Result<serde_json::Value>),
+    CallMethodsResult(String, crate::logoscore::Result<ModuleDetail>),
     EventLine(String),
 }
 
@@ -144,6 +162,9 @@ impl App {
             call_args_input: String::new(),
             call_executing: false,
             call_history: Vec::new(),
+            call_dropdown_index: None,
+            call_module_methods: Vec::new(),
+            call_methods_module: String::new(),
 
             events_focus: EventsFocus::Module,
             events_module_input: String::new(),
@@ -227,6 +248,13 @@ impl App {
                 BgMessage::ReloadResult(name, Err(e)) => {
                     self.status_message = Some(format!("Reload {} failed: {}", name, e));
                 }
+                BgMessage::CallMethodsResult(module_name, Ok(detail)) => {
+                    if self.call_module_input == module_name {
+                        self.call_module_methods = detail.methods;
+                        self.call_methods_module = module_name;
+                    }
+                }
+                BgMessage::CallMethodsResult(_, Err(_)) => {}
                 BgMessage::CallResult(module, method, args, result) => {
                     self.call_executing = false;
                     let (result_str, success) = match &result {
@@ -466,6 +494,113 @@ impl App {
         }
     }
 
+    pub fn module_suggestions(&self) -> Vec<String> {
+        let names: Vec<String> = self.modules.iter().map(|m| m.name.clone()).collect();
+        if self.call_module_input.is_empty() {
+            return names;
+        }
+        let input = self.call_module_input.to_lowercase();
+        if names.iter().any(|n| n.to_lowercase() == input) {
+            return Vec::new();
+        }
+        names
+            .into_iter()
+            .filter(|n| fuzzy_match(&n.to_lowercase(), &input))
+            .collect()
+    }
+
+    pub fn method_suggestions(&self) -> Vec<(String, String)> {
+        if self.call_module_methods.is_empty() {
+            return Vec::new();
+        }
+        let items: Vec<(String, String)> = self
+            .call_module_methods
+            .iter()
+            .map(|m| {
+                let params: Vec<String> = m
+                    .params
+                    .iter()
+                    .map(|p| {
+                        if p.param_type.is_empty() {
+                            p.name.clone()
+                        } else {
+                            format!("{}: {}", p.name, p.param_type)
+                        }
+                    })
+                    .collect();
+                let ret = if m.return_type.is_empty() {
+                    String::new()
+                } else {
+                    format!(" -> {}", m.return_type)
+                };
+                let display = format!("{}({}){}", m.name, params.join(", "), ret);
+                (m.name.clone(), display)
+            })
+            .collect();
+
+        if self.call_method_input.is_empty() {
+            return items;
+        }
+        let input = self.call_method_input.to_lowercase();
+        if items.iter().any(|(n, _)| n.to_lowercase() == input) {
+            return Vec::new();
+        }
+        items
+            .into_iter()
+            .filter(|(n, _)| fuzzy_match(&n.to_lowercase(), &input))
+            .collect()
+    }
+
+    fn accept_call_suggestion(&mut self) {
+        if let Some(idx) = self.call_dropdown_index {
+            match self.call_focus {
+                CallFocus::Module => {
+                    let suggestions = self.module_suggestions();
+                    if let Some(name) = suggestions.get(idx) {
+                        self.call_module_input = name.clone();
+                    }
+                }
+                CallFocus::Method => {
+                    let suggestions = self.method_suggestions();
+                    if let Some((name, _)) = suggestions.get(idx) {
+                        self.call_method_input = name.clone();
+                    }
+                }
+                _ => {}
+            }
+            self.call_dropdown_index = None;
+        }
+    }
+
+    fn call_suggestion_count(&self) -> usize {
+        match self.call_focus {
+            CallFocus::Module => self.module_suggestions().len(),
+            CallFocus::Method => self.method_suggestions().len(),
+            _ => 0,
+        }
+    }
+
+    fn maybe_fetch_call_methods(&mut self) {
+        let module_name = self.call_module_input.clone();
+        if module_name.is_empty() {
+            self.call_module_methods.clear();
+            self.call_methods_module.clear();
+            return;
+        }
+        if module_name == self.call_methods_module {
+            return;
+        }
+        if self.modules.iter().any(|m| m.name == module_name) {
+            self.call_methods_module = module_name.clone();
+            let tx = self.bg_sender.clone();
+            let client = LogoscoreClient::new();
+            std::thread::spawn(move || {
+                let result = client.module_info(&module_name);
+                let _ = tx.send(BgMessage::CallMethodsResult(module_name, result));
+            });
+        }
+    }
+
     fn handle_call_input(&mut self, key: crossterm::event::KeyEvent) -> bool {
         use crossterm::event::KeyCode;
 
@@ -476,20 +611,60 @@ impl App {
 
         match key.code {
             KeyCode::Tab => {
+                self.accept_call_suggestion();
                 self.call_focus = self.call_focus.next();
+                self.call_dropdown_index = None;
+                self.maybe_fetch_call_methods();
                 true
             }
-            KeyCode::Enter if self.call_focus == CallFocus::Execute => {
-                self.execute_call();
+            KeyCode::Down
+                if matches!(self.call_focus, CallFocus::Module | CallFocus::Method) =>
+            {
+                let count = self.call_suggestion_count();
+                if count > 0 {
+                    self.call_dropdown_index = Some(
+                        self.call_dropdown_index
+                            .map(|i| (i + 1).min(count - 1))
+                            .unwrap_or(0),
+                    );
+                }
                 true
             }
+            KeyCode::Up
+                if matches!(self.call_focus, CallFocus::Module | CallFocus::Method) =>
+            {
+                if let Some(idx) = self.call_dropdown_index {
+                    self.call_dropdown_index = if idx == 0 { None } else { Some(idx - 1) };
+                }
+                true
+            }
+            KeyCode::Enter => match self.call_focus {
+                CallFocus::Execute => {
+                    self.execute_call();
+                    true
+                }
+                CallFocus::Module | CallFocus::Method | CallFocus::Args => {
+                    self.accept_call_suggestion();
+                    self.call_focus = self.call_focus.next();
+                    self.call_dropdown_index = None;
+                    self.maybe_fetch_call_methods();
+                    true
+                }
+            },
             KeyCode::Backspace if is_text_focus => match self.call_focus {
                 CallFocus::Module => {
                     self.call_module_input.pop();
+                    self.call_dropdown_index = None;
+                    if self.call_module_input != self.call_methods_module {
+                        self.call_module_methods.clear();
+                        self.call_methods_module.clear();
+                    }
+                    self.maybe_fetch_call_methods();
                     true
                 }
                 CallFocus::Method => {
                     self.call_method_input.pop();
+                    self.call_dropdown_index = None;
                     true
                 }
                 CallFocus::Args => {
@@ -499,17 +674,19 @@ impl App {
                 _ => false,
             },
             KeyCode::Char(c) if is_text_focus => {
-                // Let global keys (navigation, quit, help, command) pass through
                 if matches!(c, '1'..='4' | 'q' | '?' | ':') {
                     return false;
                 }
                 match self.call_focus {
                     CallFocus::Module => {
                         self.call_module_input.push(c);
+                        self.call_dropdown_index = None;
+                        self.maybe_fetch_call_methods();
                         true
                     }
                     CallFocus::Method => {
                         self.call_method_input.push(c);
+                        self.call_dropdown_index = None;
                         true
                     }
                     CallFocus::Args => {

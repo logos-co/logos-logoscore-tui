@@ -294,3 +294,214 @@ fn test_view_next_prev() {
     assert_eq!(View::Dashboard.prev(), View::Events);
     assert_eq!(View::Modules.prev(), View::Dashboard);
 }
+
+fn app_with_modules() -> App {
+    let mut app = App::new();
+    app.modules = vec![
+        crate::logoscore::ModuleInfo {
+            name: "chat".into(),
+            version: Some("0.1.0".into()),
+            status: "loaded".into(),
+            uptime_seconds: None,
+        },
+        crate::logoscore::ModuleInfo {
+            name: "waku".into(),
+            version: Some("0.2.0".into()),
+            status: "loaded".into(),
+            uptime_seconds: None,
+        },
+        crate::logoscore::ModuleInfo {
+            name: "storage".into(),
+            version: Some("0.3.0".into()),
+            status: "loaded".into(),
+            uptime_seconds: None,
+        },
+    ];
+    app
+}
+
+#[test]
+fn test_module_suggestions_empty_input_shows_all() {
+    let app = app_with_modules();
+    let suggestions = app.module_suggestions();
+    assert_eq!(suggestions.len(), 3);
+    assert!(suggestions.contains(&"chat".to_string()));
+    assert!(suggestions.contains(&"waku".to_string()));
+    assert!(suggestions.contains(&"storage".to_string()));
+}
+
+#[test]
+fn test_module_suggestions_fuzzy_match() {
+    let mut app = app_with_modules();
+
+    // Prefix match still works
+    app.call_module_input = "ch".into();
+    let suggestions = app.module_suggestions();
+    assert_eq!(suggestions, vec!["chat"]);
+
+    // Fuzzy: "at" matches "chat" (c-h-a-t) but not "storage" (a appears after t)
+    app.call_module_input = "at".into();
+    let suggestions = app.module_suggestions();
+    assert!(suggestions.contains(&"chat".to_string()));
+    assert!(!suggestions.contains(&"storage".to_string()));
+
+    // Fuzzy: "age" matches "storage" (s-t-o-r-a-g-e)
+    app.call_module_input = "age".into();
+    let suggestions = app.module_suggestions();
+    assert_eq!(suggestions, vec!["storage"]);
+
+    // Fuzzy: "wu" matches "waku" (w-a-k-u)
+    app.call_module_input = "wu".into();
+    let suggestions = app.module_suggestions();
+    assert_eq!(suggestions, vec!["waku"]);
+}
+
+#[test]
+fn test_module_suggestions_exact_match_hides_dropdown() {
+    let mut app = app_with_modules();
+    app.call_module_input = "chat".into();
+    let suggestions = app.module_suggestions();
+    assert!(suggestions.is_empty());
+}
+
+#[test]
+fn test_module_suggestions_no_match() {
+    let mut app = app_with_modules();
+    app.call_module_input = "xyz".into();
+    let suggestions = app.module_suggestions();
+    assert!(suggestions.is_empty());
+}
+
+#[test]
+fn test_method_suggestions_with_methods() {
+    let mut app = app_with_modules();
+    app.call_module_methods = vec![
+        crate::logoscore::MethodInfo {
+            name: "sendMessage".into(),
+            params: vec![crate::logoscore::MethodParam {
+                name: "msg".into(),
+                param_type: "QString".into(),
+            }],
+            return_type: "LogosResult".into(),
+        },
+        crate::logoscore::MethodInfo {
+            name: "getHistory".into(),
+            params: vec![],
+            return_type: "QVariantList".into(),
+        },
+    ];
+
+    let suggestions = app.method_suggestions();
+    assert_eq!(suggestions.len(), 2);
+    assert_eq!(suggestions[0].0, "sendMessage");
+    assert!(suggestions[0].1.contains("msg: QString"));
+    assert!(suggestions[0].1.contains("-> LogosResult"));
+
+    // Prefix match
+    app.call_method_input = "send".into();
+    let filtered = app.method_suggestions();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].0, "sendMessage");
+
+    // Fuzzy: case-insensitive — "Msg" matches "sendMessage"
+    app.call_method_input = "Msg".into();
+    let filtered = app.method_suggestions();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].0, "sendMessage");
+
+    // Fuzzy: substring-style match — "msg" also matches
+    app.call_method_input = "msg".into();
+    let filtered = app.method_suggestions();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].0, "sendMessage");
+
+    // Fuzzy: "hist" matches "getHistory"
+    app.call_method_input = "hist".into();
+    let filtered = app.method_suggestions();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].0, "getHistory");
+}
+
+#[test]
+fn test_dropdown_navigation_down_up() {
+    let mut app = app_with_modules();
+    app.current_view = View::Call;
+
+    assert_eq!(app.call_dropdown_index, None);
+
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(0));
+
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(1));
+
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(2));
+
+    // Clamp at max
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(2));
+
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.call_dropdown_index, Some(1));
+
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.call_dropdown_index, Some(0));
+
+    // Up from 0 clears selection
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.call_dropdown_index, None);
+}
+
+#[test]
+fn test_dropdown_select_with_enter() {
+    let mut app = app_with_modules();
+    app.current_view = View::Call;
+
+    // Navigate to "chat" (first item) and press Enter
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(0));
+
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.call_module_input, "chat");
+    assert_eq!(app.call_focus, CallFocus::Method);
+    assert_eq!(app.call_dropdown_index, None);
+}
+
+#[test]
+fn test_dropdown_select_with_tab() {
+    let mut app = app_with_modules();
+    app.current_view = View::Call;
+
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(1));
+
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.call_module_input, "waku");
+    assert_eq!(app.call_focus, CallFocus::Method);
+    assert_eq!(app.call_dropdown_index, None);
+}
+
+#[test]
+fn test_typing_resets_dropdown_index() {
+    let mut app = app_with_modules();
+    app.current_view = View::Call;
+
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.call_dropdown_index, Some(0));
+
+    app.on_key(key(KeyCode::Char('c')));
+    assert_eq!(app.call_dropdown_index, None);
+    assert_eq!(app.call_module_input, "c");
+}
+
+#[test]
+fn test_enter_advances_from_args_to_execute() {
+    let mut app = app_with_modules();
+    app.current_view = View::Call;
+    app.call_focus = CallFocus::Args;
+
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.call_focus, CallFocus::Execute);
+}
