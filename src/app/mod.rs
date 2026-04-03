@@ -1,5 +1,5 @@
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::logoscore::{DaemonStatus, LogoscoreClient, ModuleDetail, ModuleInfo, ModuleStats};
 use crate::views::View;
@@ -91,6 +91,9 @@ pub struct App {
     pub last_error: Option<String>,
     pub status_message: Option<String>,
 
+    // Branding
+    pub logo_index: usize,
+
     // Background work
     bg_receiver: mpsc::Receiver<BgMessage>,
     bg_sender: mpsc::Sender<BgMessage>,
@@ -115,6 +118,11 @@ unsafe impl Send for BgMessage {}
 impl App {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as usize)
+            .unwrap_or(0);
+        let logo_index = (nanos ^ std::process::id() as usize) % 11;
         Self {
             current_view: View::Dashboard,
             show_help: false,
@@ -145,6 +153,8 @@ impl App {
 
             last_error: None,
             status_message: None,
+
+            logo_index,
 
             bg_receiver: rx,
             bg_sender: tx,

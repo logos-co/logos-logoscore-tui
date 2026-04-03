@@ -23,6 +23,8 @@ use ratatui::Terminal;
 use app::App;
 use views::View;
 
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -95,7 +97,24 @@ fn run_app(
 }
 
 fn render_tab_bar(f: &mut ratatui::Frame, area: ratatui::layout::Rect, app: &App) {
-    let mut spans = vec![Span::styled(" ", theme::header_style())];
+    let logo_style = Style::default()
+        .fg(theme::ACCENT_COLOR)
+        .bg(theme::HEADER_BG)
+        .add_modifier(Modifier::BOLD);
+    let title_style = Style::default()
+        .fg(theme::TEXT_COLOR)
+        .bg(theme::HEADER_BG)
+        .add_modifier(Modifier::BOLD);
+    let ver_style = Style::default()
+        .fg(theme::DIM_COLOR)
+        .bg(theme::HEADER_BG);
+
+    let mut spans = vec![
+        Span::styled(" λ ", logo_style),
+        Span::styled("logoscore", title_style),
+        Span::styled(format!(" v{} ", VERSION), ver_style),
+        Span::styled("│ ", Style::default().fg(theme::BORDER_COLOR).bg(theme::HEADER_BG)),
+    ];
 
     for (i, view) in View::ALL.iter().enumerate() {
         let label = format!(" {}:{} ", i + 1, view.label());
@@ -108,7 +127,8 @@ fn render_tab_bar(f: &mut ratatui::Frame, area: ratatui::layout::Rect, app: &App
         spans.push(Span::styled(" ", theme::header_style()));
     }
 
-    let remaining = area.width as usize - spans.iter().map(|s| s.width()).sum::<usize>();
+    let used: usize = spans.iter().map(|s| s.width()).sum();
+    let remaining = (area.width as usize).saturating_sub(used);
     if remaining > 0 {
         spans.push(Span::styled(
             " ".repeat(remaining),
