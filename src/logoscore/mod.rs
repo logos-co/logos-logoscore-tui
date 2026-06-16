@@ -117,9 +117,11 @@ pub struct MethodParam {
 pub struct MethodInfo {
     pub name: String,
     #[serde(default)]
-    pub params: Vec<MethodParam>,
-    #[serde(default)]
+    pub parameters: Vec<MethodParam>,
+    #[serde(rename = "returnType", default)]
     pub return_type: String,
+    #[serde(default)]
+    pub description: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

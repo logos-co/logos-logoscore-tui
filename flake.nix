@@ -26,7 +26,12 @@
             inherit pname version;
             src = ./.;
 
-            cargoHash = "sha256-MC9iDd0/ipJwoMalq1ZQrhUqWNH4ZANKJ2GK5LHcPJc=";
+            # Vendor crates from the Cargo.lock via importCargoLock, which fetches
+            # from static.crates.io (the CDN). The default fetchCargoVendor path
+            # (cargoHash) hits crates.io/api/v1/.../download, which now returns
+            # intermittent 403s under the API rate limit. See:
+            # https://github.com/rust-lang/crates.io/issues/13482
+            cargoLock.lockFile = ./Cargo.lock;
 
             meta = with pkgs.lib; {
               description = "Rust TUI for managing a logoscore daemon";
@@ -79,7 +84,7 @@ EOF
             pname = "logoscore-tui-tests";
             version = "0.1.0";
             src = ./.;
-            cargoHash = "sha256-MC9iDd0/ipJwoMalq1ZQrhUqWNH4ZANKJ2GK5LHcPJc=";
+            cargoLock.lockFile = ./Cargo.lock;
             doCheck = true;
             meta.platforms = pkgs.lib.platforms.unix;
           };
