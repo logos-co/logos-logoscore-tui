@@ -200,7 +200,7 @@ fn render_detail_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .enumerate()
         .map(|(i, m)| {
             let params: Vec<String> = m
-                .params
+                .parameters
                 .iter()
                 .map(|p| format!("{}: {}", p.name, p.param_type))
                 .collect();
@@ -212,7 +212,18 @@ fn render_detail_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 Style::default().fg(theme::TEXT_COLOR)
             };
 
-            ListItem::new(Line::from(Span::styled(sig, style)))
+            // One ListItem per method (keeps method_list_index 1:1), but render
+            // the signature plus any documented description on following lines —
+            // mirrors the CLI's human `module-info` output.
+            let mut lines = vec![Line::from(Span::styled(sig, style))];
+            for dline in m.description.lines() {
+                lines.push(Line::from(Span::styled(
+                    format!("      {}", dline),
+                    Style::default().fg(theme::DIM_COLOR),
+                )));
+            }
+
+            ListItem::new(lines)
         })
         .collect();
 

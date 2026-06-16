@@ -518,7 +518,7 @@ impl App {
             .iter()
             .map(|m| {
                 let params: Vec<String> = m
-                    .params
+                    .parameters
                     .iter()
                     .map(|p| {
                         if p.param_type.is_empty() {

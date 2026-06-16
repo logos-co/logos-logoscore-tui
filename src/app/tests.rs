@@ -378,16 +378,18 @@ fn test_method_suggestions_with_methods() {
     app.call_module_methods = vec![
         crate::logoscore::MethodInfo {
             name: "sendMessage".into(),
-            params: vec![crate::logoscore::MethodParam {
+            parameters: vec![crate::logoscore::MethodParam {
                 name: "msg".into(),
                 param_type: "QString".into(),
             }],
             return_type: "LogosResult".into(),
+            description: String::new(),
         },
         crate::logoscore::MethodInfo {
             name: "getHistory".into(),
-            params: vec![],
+            parameters: vec![],
             return_type: "QVariantList".into(),
+            description: String::new(),
         },
     ];
 

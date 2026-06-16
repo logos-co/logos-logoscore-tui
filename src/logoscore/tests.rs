@@ -77,6 +77,9 @@ fn test_list_modules_parses_array() {
 
 #[test]
 fn test_module_info_with_methods() {
+    // Schema as emitted by current logoscore-cli `module-info` (post-#37):
+    // each method carries `parameters`/`returnType`/`description`, plus
+    // `signature`/`isInvokable` which the TUI does not model and must ignore.
     let json = r#"{
         "name": "chat",
         "version": "0.2.0",
@@ -87,13 +90,18 @@ fn test_module_info_with_methods() {
         "methods": [
             {
                 "name": "send_message",
-                "params": [{"name": "text", "type": "QString"}],
-                "return_type": "QString"
+                "signature": "send_message(QString)",
+                "returnType": "QString",
+                "isInvokable": true,
+                "description": "Sends a chat message to the active channel.",
+                "parameters": [{"name": "text", "type": "QString"}]
             },
             {
                 "name": "get_history",
-                "params": [],
-                "return_type": "QVariantList"
+                "signature": "get_history()",
+                "returnType": "QVariantList",
+                "isInvokable": true,
+                "parameters": []
             }
         ]
     }"#;
@@ -108,10 +116,17 @@ fn test_module_info_with_methods() {
     assert_eq!(detail.dependencies, vec!["waku", "store"]);
     assert_eq!(detail.methods.len(), 2);
     assert_eq!(detail.methods[0].name, "send_message");
-    assert_eq!(detail.methods[0].params.len(), 1);
-    assert_eq!(detail.methods[0].params[0].name, "text");
-    assert_eq!(detail.methods[0].params[0].param_type, "QString");
+    assert_eq!(detail.methods[0].parameters.len(), 1);
+    assert_eq!(detail.methods[0].parameters[0].name, "text");
+    assert_eq!(detail.methods[0].parameters[0].param_type, "QString");
     assert_eq!(detail.methods[0].return_type, "QString");
+    assert_eq!(
+        detail.methods[0].description,
+        "Sends a chat message to the active channel."
+    );
+    // Undocumented method: description defaults to empty.
+    assert_eq!(detail.methods[1].return_type, "QVariantList");
+    assert!(detail.methods[1].description.is_empty());
 }
 
 #[test]
